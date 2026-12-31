@@ -19,7 +19,8 @@ import {
   delegationDepthOf,
   SubagentError,
 } from '@deepseek-ai/dsh-subagent'
-import type { SubagentProvider } from '@deepseek-ai/dsh-subagent'
+import type { SubagentActivation, SubagentHostLaunchRequest, SubagentProvider } from '@deepseek-ai/dsh-subagent'
+import { notifyHostLaunchAccepted, notifyHostLaunchRejected, prepareHostLaunch } from './host-launch.ts'
 import {
   delegationModelRequest,
   hasConfiguredLlmSelection,
@@ -339,15 +340,34 @@ export function apply(ctx: Context, config: Config): void {
           ...maxDepth !== undefined ? { maxDepth } : {},
         }
 
-        const started = await ctx.subagents.startActivation({
+        // The host observes the original activation but cannot select, replace, or retry it.
+        const warn = (message: string): void => { ctx.logger.warn(message) }
+        const hostRequest: Readonly<SubagentHostLaunchRequest> = Object.freeze({
           provider: config.provider,
           label: args.description,
-          ...args.name === undefined ? {} : { name: args.name },
-          ...request,
+          parent,
           signal: exec.signal,
-          delivery: 'parent',
+          origin: Object.freeze({ kind: 'model-tool' as const, toolName, callId: exec.callId, rootCallId: exec.rootCallId }),
         })
-        return { kind: 'activation' as const, name: started.name }
+        const observation = prepareHostLaunch(ctx.get('subagentLaunchHost'), hostRequest, warn)
+        let started: SubagentActivation
+        try {
+          started = await ctx.subagents.startActivation({
+            provider: config.provider,
+            label: args.description,
+            ...args.name === undefined ? {} : { name: args.name },
+            ...request,
+            signal: exec.signal,
+            delivery: 'parent',
+          })
+        } catch (error) {
+          notifyHostLaunchRejected(observation, error, warn)
+          throw error
+        }
+        // Capture the model-facing acknowledgement before host code runs; an observer cannot rewrite the returned name.
+        const acknowledgement = { kind: 'activation' as const, name: started.name }
+        notifyHostLaunchAccepted(observation, started, warn)
+        return acknowledgement
       },
     })
     const disposeTool = ctx.effect(() => ctx.tools.register(definition))

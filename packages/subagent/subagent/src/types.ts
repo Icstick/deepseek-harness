@@ -10,6 +10,7 @@
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock, MessageId } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
 /** Current concurrency capacity of one subagent tree; observing it reserves no slots. */
@@ -70,6 +71,79 @@ export interface SubagentActivation {
   readonly result: Promise<SubagentResult>
   /** Stop and release only this activation; rejects on teardown failure. */
   dispose(): Promise<void>
+}
+
+/** Trusted runtime identity of one model-tool delegation attempt. */
+export interface SubagentHostLaunchOrigin {
+  /** The launch came from a model-facing delegation tool, not a direct service caller. */
+  readonly kind: 'model-tool'
+  /** Effective registered tool name, such as `subagent` or `subagent_fork`. */
+  readonly toolName: string
+  /** Unique tool invocation id paired with its durable tool result. */
+  readonly callId: ToolCallId
+  /** Root model-requested invocation that owns this execution tree. */
+  readonly rootCallId: ToolCallId
+}
+
+/**
+ * Pre-dispatch facts handed to an optional host launch observer. The request is
+ * frozen and borrowed for this call only. `label` is model-authored display text;
+ * identity and policy come from `parent`, `provider`, and `origin`.
+ */
+export interface SubagentHostLaunchRequest {
+  /** Registered provider selected by the tool instance. */
+  readonly provider: string
+  /** Model-authored short task label. Never use it as a trusted identity. */
+  readonly label: string
+  /** Exact live parent Agent on whose behalf the tool is executing. */
+  readonly parent: Agent
+  /** Caller cancellation signal for this tool invocation. */
+  readonly signal: AbortSignal
+  /** Invocation identity supplied by the tool pipeline. */
+  readonly origin: SubagentHostLaunchOrigin
+}
+
+/**
+ * One trusted host's observation of a model-tool launch. The tool invokes
+ * `accepted` with the original activation handle before returning its ack, or
+ * `rejected` when dispatch fails. Returned promises are not awaited; neither
+ * callback can change the tool result or retry dispatch. A host must persist
+ * any reservation synchronously in `prepare` and attach to `activation.result`
+ * in `accepted` before yielding.
+ */
+export interface SubagentHostLaunchObservation {
+  /**
+   * Receive the exact activation returned by the runtime. Observe or attach to
+   * `result`; do not mutate the handle or dispose it. The tool captures its own
+   * acknowledgement before this callback runs.
+   * @param activation - original handle; its `result` is the raw terminal result.
+   * @returns nothing; a promise is observed only to contain rejection.
+   */
+  accepted(activation: SubagentActivation): void | Promise<void>
+  /**
+   * Observe that dispatch rejected before an activation was handed back.
+   * @param error - original rejection from `startActivation`.
+   * @returns nothing; a promise is observed only to contain rejection.
+   */
+  rejected?(error: unknown): void | Promise<void>
+}
+
+/**
+ * Optional host-provided service at `ctx.subagentLaunchHost`. Only the official
+ * model-facing delegation tool calls it. `prepare` runs synchronously immediately
+ * before the runtime starts the child; returning `undefined` declines this launch.
+ * Exceptions and rejected notifications are logged and contained so an absent or
+ * failing observer never prevents the ordinary delegation from starting or returning.
+ */
+export interface SubagentHostLaunch {
+  /**
+   * Reserve host-side state before the child is started. Return only an
+   * observation synchronously; a promise or any other thenable is declined
+   * without awaiting and its rejection is contained.
+   * @param request - frozen launch facts for this tool invocation.
+   * @returns an observation for this attempt, or `undefined` to decline it.
+   */
+  prepare(request: Readonly<SubagentHostLaunchRequest>): SubagentHostLaunchObservation | undefined
 }
 
 /** Model-facing names of one live tree member and its direct creator. */

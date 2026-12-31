@@ -33,6 +33,7 @@ import type {
 import type {
   SubagentCapabilities,
   SubagentCapacity,
+  SubagentHostLaunch,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -63,6 +64,10 @@ export { ROOT_AGENT_NAME } from './names.ts'
 export type {
   SubagentCapabilities,
   SubagentCapacity,
+  SubagentHostLaunch,
+  SubagentHostLaunchObservation,
+  SubagentHostLaunchOrigin,
+  SubagentHostLaunchRequest,
   SubagentActivation,
   SubagentActivationSpec,
   SubagentInterruptAuthority,
@@ -108,6 +113,8 @@ export type { SubagentCatalogEntry, SubagentIdentityProjection, SubagentTimingPr
 declare module '@deepseek-ai/cordis' {
   interface Context {
     subagents: SubagentRuntime
+    /** Optional trusted observer for launches made by the official model-facing delegation tool. */
+    subagentLaunchHost: SubagentHostLaunch
   }
 
   interface Events {

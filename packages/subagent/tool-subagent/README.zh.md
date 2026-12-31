@@ -63,6 +63,9 @@ kind: "package-reference"
 
 `maxDepth` 限制递归深度（`0` 禁止委派）；省略时，每次委派读取 Host 当前的 `subagent.maxDepth` 设置，初始值为 `1`。数值深度要求提供方具备 `depthLimit` 能力；`'provider-managed'` 把预算留给进程外提供方。工具在达到上限时仍然可见；每次尝试启动都会检查调用 agent 的当前深度，被拒绝时返回出错的工具结果。
 
+### 受信宿主启动观测
+
+受信宿主插件可提供可选的 `ctx.subagentLaunchHost` 服务，观测本工具发起的启动；它不是模型工具、命令或配置字段，也不能提供启动输入。在调用 `startActivation()` 之前，工具同步调用 `prepare()`，传入冻结请求，其中含选定 `provider`、模型撰写的展示 `label`、精确的在线 `parent`、调用方 `signal` 与受信 `origin`（`kind: 'model-tool'`、实际 `toolName`、`callId`、`rootCallId`）。返回 `undefined` 表示本次不观测。`prepare()` 返回 Promise 或其他 thenable 违反同步要求：工具不等待，直接拒绝该次观测并隔离其拒绝。启动被接受后，`accepted(activation)` 收到运行时原始句柄，包括终态 `result` Promise；启动失败后，`rejected(error)` 收到原始拒绝。这些回调只用于观测：工具不等待其返回值，回调不能替换请求、activation、确认结果或错误，且工具在调用 `accepted` 前已捕获 `{ kind: 'activation', name }`。观测者缺席、婉拒、抛错或异步拒绝只记日志并被隔离，不阻止普通启动，也不改变模型可见 schema、渲染文本、展示 metadata 或结果。宿主若持久化预留，必须在 `prepare` 中同步完成并在 `accepted` 中挂接 `activation.result`，不得修改或释放借用的句柄。
 <a id="selecting-a-child-preset"></a>
 ### 选择子级 preset
 
@@ -112,7 +115,8 @@ Host 从 `allowedModels` 读取手动勾选的提供方和模型组合。配置�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 工具注册、提供方生命周期镜像、activation 请求 |
+| [`src/index.ts`](src/index.ts) | 工具注册、提供方生命周期镜像、activation 请求、宿主观测分发 |
+| [`src/host-launch.ts`](src/host-launch.ts) | 对可选宿主观测者 prepare、accepted、rejected 的失败隔离调用 |
 | [`src/preset-selection.ts`](src/preset-selection.ts) | preset 默认值、模型白名单与选择引导 |
 | [`src/model-selection.ts`](src/model-selection.ts) | 请求／配置合并与实时 LLM 路由预检 |
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | 每次委派和发现调用时读取的宿主所有 opt-in 设置 |

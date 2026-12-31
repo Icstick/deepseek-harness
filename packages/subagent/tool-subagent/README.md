@@ -63,6 +63,9 @@ For every backend, the runtime automatically delivers the completion notice if t
 
 `maxDepth` caps recursion (`0` forbids delegation); omission reads the current Host `subagent.maxDepth` setting, initially `1`, at each delegation. A numeric depth requires a provider with the `depthLimit` capability; `'provider-managed'` leaves the budget to an out-of-process provider. The tool stays visible at the cap; each attempted start checks the calling agent's current depth and rejects with an errored result.
 
+### Trusted host launch observation
+
+A trusted host plugin may provide the optional `ctx.subagentLaunchHost` service to observe launches made by this tool; it is not a model tool, command, configuration field, or source of launch inputs. Immediately before `startActivation()`, the tool calls `prepare()` synchronously with a frozen request containing the selected `provider`, model-authored display `label`, exact live `parent`, caller `signal`, and trusted `origin` (`kind: 'model-tool'`, effective `toolName`, `callId`, and `rootCallId`). Returning `undefined` declines this attempt. A promise or other thenable returned by `prepare()` violates the synchronous requirement: it is declined without awaiting, with its rejection contained. On acceptance, `accepted(activation)` receives the original runtime handle, including its terminal `result` Promise; on failure, `rejected(error)` receives the original rejection. These callbacks are observation points only: their return values are not awaited, they cannot replace the request, activation, acknowledgement, or error, and the tool captures `{ kind: 'activation', name }` before invoking `accepted`. An absent, declining, throwing, or rejecting observer is logged and contained without preventing ordinary startup or changing its model-visible schema, rendered text, presentation metadata, or outcome. A host that persists reservations must do so synchronously in `prepare` and attach to `activation.result` in `accepted` without mutating or disposing the borrowed handle.
 <a id="selecting-a-child-preset"></a>
 ### Selecting a child preset
 
@@ -112,7 +115,8 @@ The tool derives its description from `provider.inheritsParentContext`. A fresh 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Tool registration, provider lifecycle mirroring, activation requests |
+| [`src/index.ts`](src/index.ts) | Tool registration, provider lifecycle mirroring, activation requests, host observer dispatch |
+| [`src/host-launch.ts`](src/host-launch.ts) | Failure-contained prepare, accepted, and rejected calls to the optional host observer |
 | [`src/preset-selection.ts`](src/preset-selection.ts) | Preset defaults, model allowlist, and selection guidance |
 | [`src/model-selection.ts`](src/model-selection.ts) | Request/config merge and live LLM route preflight |
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | Host-owned opt-in setting read at each delegation and discovery call |
